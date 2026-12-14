@@ -68,8 +68,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK einrichten
-        uses: android-actions/setup-android@v3
+      - name: Android-SDK prüfen (auf GitHub vorinstalliert)
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          ls "$SDKM"
+          yes | "$SDKM" --licenses > /dev/null || true
 
       - name: Gradle einrichten
         uses: gradle/actions/setup-gradle@v4
