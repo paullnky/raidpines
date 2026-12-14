@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.2 – 14.12.2026
+- Build: Workflow nutzt das auf GitHub vorinstallierte Android-SDK statt setup-android (dieser Schritt schlug fehl)
+
 ## 0.1.1 – 14.12.2026
 - Build: Lint-Prüfung beim Release-Build deaktiviert, damit der APK-Build auf GitHub nicht daran scheitert
 - Nur noch ein Workflow (zip-zu-apk.yml): Release-ZIP aktualisiert das Repository und baut die APK

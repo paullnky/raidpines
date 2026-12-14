@@ -9,7 +9,7 @@
 #include "perf.h"
 #include <string>
 
-#define RAIDPINES_VERSION "0.1.1"
+#define RAIDPINES_VERSION "0.1.2"
 
 enum Screen { SC_MAIN=0, SC_SETTINGS, SC_MANUAL, SC_PLAY, SC_INVENTORY, SC_CONTAINER, SC_PAUSE, SC_DEAD, SC_MAP };
 

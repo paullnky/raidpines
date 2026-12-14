@@ -3,7 +3,7 @@
 Open-World-Survival-Spiel für Android, komplett in C++ (OpenGL ES 3.0, NativeActivity, OpenSL ES).
 Feste Inselkarte (1 × 1 km) mit Straßen, Siedlung, Industriegebiet, Tankstelle, Hütten, Gebirge, Flüssen, Seen und Wäldern.
 
-**Version:** 0.1.1
+**Version:** 0.1.2
 
 ## APK bauen (vom Handy aus über GitHub)
 Einmalig einrichten:
@@ -12,7 +12,7 @@ Einmalig einrichten:
 3. Die Datei `.github/workflows/zip-zu-apk.yml` einmal von Hand im Repository anlegen.
 
 Für jede Version:
-1. Neues Release erstellen (Tag z. B. `v0.1.1`) und die Projekt-ZIP anhängen, dann veröffentlichen.
+1. Neues Release erstellen (Tag z. B. `v0.1.2`) und die Projekt-ZIP anhängen, dann veröffentlichen.
 2. Der Workflow „ZIP zu APK“ aktualisiert das Repository mit dem ZIP-Inhalt, baut die APK und hängt sie an das Release an.
 
 Die APK ist mit dem Debug-Schlüssel signiert und kann direkt installiert werden („Unbekannte Apps installieren“ erlauben).
