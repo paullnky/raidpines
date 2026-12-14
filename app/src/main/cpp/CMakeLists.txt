@@ -13,7 +13,7 @@ add_library(raidpines SHARED
     android_main.cpp
     game.cpp game_world.cpp game_ui.cpp
     world.cpp scene.cpp models.cpp render.cpp
-    items.cpp ui.cpp audio.cpp perf.cpp)
+    items.cpp ui.cpp audio.cpp perf.cpp net.cpp game_net.cpp)
 
 # ANativeActivity_onCreate muss exportiert bleiben
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u ANativeActivity_onCreate")

@@ -4,11 +4,12 @@
 #include "render.h"
 #include <vector>
 
-static const float WORLD_SIZE = 1024.0f;
+// Weltgröße ist zur Laufzeit wählbar (Klein/Mittel/Groß)
+extern float WORLD_SIZE;                    // Kantenlänge in m
+extern int   HM_N;                          // Höhenkarten-Punkte pro Achse
+extern int   CHUNKS;                        // Chunks pro Achse
 static const float HM_CELL = 2.0f;
-static const int   HM_N = 513;              // Gitterpunkte pro Achse
 static const float CHUNK_SIZE = 64.0f;
-static const int   CHUNKS = 16;
 
 enum PropType : uint8_t {
     P_PINE=0, P_LEAFTREE, P_DEADTREE, P_BUSH, P_BOULDER,
@@ -36,6 +37,8 @@ struct RoadSample { vec3 c; vec3 n; bool bridge; float waterY; };
 struct Road { std::vector<vec2> pts; std::vector<RoadSample> s; };
 struct River { std::vector<vec2> pts; std::vector<float> level; float width; };
 struct Lake { float x,z,r,level; };
+struct FootBridge { vec3 a,b; float width; };   // Holzbrücke über einen Fluss
+struct TownSite { float x,z; int type; bool alongX=true; };       // 0 Siedlung 1 Industrie 2 Hütten
 
 struct Chunk {
     int cx, cz; vec3 bmin, bmax;
@@ -65,10 +68,14 @@ public:
     std::vector<River> rivers;
     std::vector<Lake> lakes;
     std::vector<vec3> spawnPoints; // Strandspawns
-    Chunk chunks[CHUNKS*CHUNKS];
+    std::vector<vec3> boatSpawns;  // Airboat-Plätze
+    std::vector<FootBridge> footBridges;
+    std::vector<TownSite> towns;
+    std::vector<Chunk> chunks;
+    uint32_t seed=1; int sizeM=1536;
     Mesh ocean;
 
-    void generate();             // erzeugt die feste Karte (deterministisch)
+    void generate(uint32_t seed,int sizeMeters); // erzeugt die Welt aus dem Seed (deterministisch)
     void buildMeshes();          // GPU-Meshes erzeugen (nach GL-Init)
     void destroyMeshes();
 
@@ -86,6 +93,13 @@ public:
 
 private:
     float baseHeight(float x,float z) const;
+    float mountainMask(float x,float z) const;
+    std::vector<std::vector<vec2>> ranges;     // Gebirgszüge
+    void  traceRiver(vec2 src,Rng&rng);
+    bool  findPath(vec2 a,vec2 b,std::vector<vec2>&out);
+    bool  buildingFits(int type,float x,float z,int rot) const;
+    void  placeTowns(Rng&rng);
+    void  addFootBridges(Rng&rng);
     vec3  terrainColor(float x,float z,float h,const vec3&n,int s) const;
     void  carveLake(const Lake&l);
     void  carveRiver(River&r);

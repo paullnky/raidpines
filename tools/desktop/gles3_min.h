@@ -83,6 +83,15 @@ typedef void GLvoid; typedef int64_t GLint64; typedef uint64_t GLuint64;
 #define GL_COLOR 0x1800
 #define GL_DEPTH 0x1801
 #define GL_MAX_TEXTURE_SIZE 0x0D33
+#define GL_DEPTH_COMPONENT 0x1902
+#define GL_TEXTURE_COMPARE_MODE 0x884C
+#define GL_TEXTURE_COMPARE_FUNC 0x884D
+#define GL_COMPARE_REF_TO_TEXTURE 0x884E
+#define GL_NONE 0
+#define GL_TEXTURE2 0x84C2
+#define GL_TEXTURE3 0x84C3
+#define GL_TEXTURE4 0x84C4
+#define GL_UNPACK_ROW_LENGTH 0x0CF2
 
 extern "C" {
 const GLubyte* glGetString(GLenum);
@@ -153,5 +162,6 @@ GLenum glCheckFramebufferStatus(GLenum);
 void glBlitFramebuffer(GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLbitfield,GLenum);
 void glInvalidateFramebuffer(GLenum,GLsizei,const GLenum*);
 void glFinish(void); void glFlush(void);
+void glDrawBuffers(GLsizei,const GLenum*); void glReadBuffer(GLenum);
 void glReadPixels(GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*);
 }

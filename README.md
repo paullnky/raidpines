@@ -1,9 +1,9 @@
 # Raidpines
 
 Open-World-Survival-Spiel für Android, komplett in C++ (OpenGL ES 3.0, NativeActivity, OpenSL ES).
-Feste Inselkarte (1 × 1 km) mit Straßen, Siedlung, Industriegebiet, Tankstelle, Hütten, Gebirge, Flüssen, Seen und Wäldern.
+Zufallswelten aus Seeds (1 / 1,5 / 2 km) mit Straßennetz, Siedlungen, Industriegebieten, Tankstellen, Hütten, Gebirgen, Flüssen, Seen, Brücken und Wäldern. Einzelspieler und WLAN-Mehrspieler.
 
-**Version:** 0.1.2
+**Version:** 0.2.0
 
 ## APK bauen (vom Handy aus über GitHub)
 Einmalig einrichten:
@@ -12,7 +12,7 @@ Einmalig einrichten:
 3. Die Datei `.github/workflows/zip-zu-apk.yml` einmal von Hand im Repository anlegen.
 
 Für jede Version:
-1. Neues Release erstellen (Tag z. B. `v0.1.2`) und die Projekt-ZIP anhängen, dann veröffentlichen.
+1. Neues Release erstellen (Tag z. B. `v0.2.0`) und die Projekt-ZIP anhängen, dann veröffentlichen.
 2. Der Workflow „ZIP zu APK“ aktualisiert das Repository mit dem ZIP-Inhalt, baut die APK und hängt sie an das Release an.
 
 Die APK ist mit dem Debug-Schlüssel signiert und kann direkt installiert werden („Unbekannte Apps installieren“ erlauben).
@@ -24,6 +24,7 @@ Die APK ist mit dem Debug-Schlüssel signiert und kann direkt installiert werden
   - `render.*` – Shader (Licht, Nebel, Detailstruktur, Wasser, Himmel, Wolken), Renderskalierung
   - `models.*` – alle 3D-Modelle prozedural (Bäume, Tiere, Waffen, Werkzeuge, Bauteile, Airboat)
   - `game*.cpp` – Spielablauf, Tiere-KI, Kampf, Abbau, Crafting, Bauen, Speichern, Oberfläche
+  - `net.*`, `game_net.cpp` – WLAN-Mehrspieler (Spielsuche per UDP-Broadcast, Spiel per TCP)
   - `audio.*` – Klänge werden beim Start synthetisiert, Mixer mit Lautstärke-Kategorien
   - `perf.*` – Leistungsanzeige (FPS, CPU-/GPU-Zeit, RAM, Engpass-Erkennung)
   - `android_main.cpp` – Android-Anbindung (EGL, Touch, Zurück-Taste, Audio, Vollbild)
@@ -37,3 +38,6 @@ Die APK ist mit dem Debug-Schlüssel signiert und kann direkt installiert werden
 - Zurück-Taste des Handys: Pause / zurück
 
 Alle Spielmechaniken stehen im **Handbuch** im Hauptmenü.
+
+## Schriften
+Fira Sans und Anton (SIL Open Font License, Lizenztexte in `tools/fonts`).

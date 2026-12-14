@@ -4,23 +4,32 @@
 #include "platform.h"
 #include <cstdio>
 
-static const uint32_t SEED = 90210;
+float WORLD_SIZE=1536; int HM_N=769; int CHUNKS=24;
+static uint32_t SEED = 90210;
 bool propIsNode(int t){ return t>=P_NODE_STONE && t<=P_NODE_WOOD; }
 
-// ---------------------------------------------------------------- Grundform der Insel
+static float segDist(float px,float pz,const vec2&a,const vec2&b,float&t){
+    float vx=b.x-a.x, vz=b.y-a.y, wx=px-a.x, wz=pz-a.y; float l2=vx*vx+vz*vz;
+    t=l2>0?clampf((wx*vx+wz*vz)/l2,0,1):0; float dx=a.x+vx*t-px, dz=a.y+vz*t-pz; return std::sqrt(dx*dx+dz*dz);
+}
+
+// ---------------------------------------------------------------- Grundform der Landmasse (aus dem Seed)
+float World::mountainMask(float x,float z) const {
+    float m=0;
+    for(auto&rg:ranges) for(size_t k=0;k+1<rg.size();k++){ float t; float d=segDist(x,z,rg[k],rg[k+1],t)/170.0f; m=std::max(m,std::exp(-d*d*2.0f)); }
+    return m;
+}
 float World::baseHeight(float x,float z) const {
-    float h = 7.0f + fbm(x/260.0f, z/260.0f, 5, SEED)*16.0f + fbm(x/70.0f, z/70.0f, 3, SEED+9)*2.5f;
-    // Gebirge im Nordosten, Hügelkette im Westen
-    auto g=[&](float cx,float cz,float r){ float d=dist2D(x,z,cx,cz)/r; return std::exp(-d*d*2.2f); };
-    float m = std::min(1.0f, g(770,240,210)*1.15f + g(890,430,150) + g(640,160,140)*0.8f);
-    float w = g(170,290,140)*0.55f;
-    float r = ridged(x/150.0f, z/150.0f, 5, SEED+33);
-    h += m*(r*105.0f+8.0f) + w*(r*55.0f+4.0f);
-    // Insel-Abfall zum Meer
-    float dx=(x-512)/512.0f, dz=(z-512)/512.0f;
-    float d=std::sqrt(dx*dx+dz*dz) + fbm(x/120.0f,z/120.0f,3,SEED+5)*0.07f;
-    h = lerpf(h, -14.0f, smoothstepf(0.70f, 0.94f, d));
-    return h;
+    float W=WORLD_SIZE;
+    // verzerrte Koordinaten -> unregelmäßige Küste, Buchten, Halbinseln
+    float wx=x+fbm(x/420.0f,z/420.0f,3,SEED+1)*150.0f, wz=z+fbm(x/420.0f,z/420.0f,3,SEED+2)*150.0f;
+    float e=std::min(std::min(wx,W-wx),std::min(wz,W-wz))/W;   // Abstand zum Kartenrand (0..0.5)
+    float land=smoothstepf(0.03f,0.15f,e+fbm(wx/330.0f,wz/330.0f,4,SEED+3)*0.085f);
+    float h = 7.0f + fbm(wx/270.0f, wz/270.0f, 5, SEED+4)*15.0f + fbm(wx/70.0f, wz/70.0f, 3, SEED+5)*2.5f;
+    float m=mountainMask(wx,wz);
+    float r = ridged(wx/150.0f, wz/150.0f, 5, SEED+6);
+    h += m*(r*100.0f+10.0f)*land;
+    return lerpf(-16.0f, h, land);
 }
 
 float World::height(float x,float z) const {
@@ -72,24 +81,22 @@ void World::carveLake(const Lake&l){
     }
 }
 
-static float segDist(float px,float pz,const vec2&a,const vec2&b,float&t){
-    float vx=b.x-a.x, vz=b.y-a.y, wx=px-a.x, wz=pz-a.y; float l2=vx*vx+vz*vz;
-    t=l2>0?clampf((wx*vx+wz*vz)/l2,0,1):0; float dx=a.x+vx*t-px, dz=a.y+vz*t-pz; return std::sqrt(dx*dx+dz*dz);
-}
-
 void World::carveRiver(River&r){
     // Wasserstand fällt flussabwärts monoton
-    r.level.resize(r.pts.size());
+    int n=(int)r.pts.size(); r.level.resize(n);
     float lvl=1e9f;
-    for(size_t k=0;k<r.pts.size();k++){
-        float h=hm[(int)(r.pts[k].y/HM_CELL)*HM_N+(int)(r.pts[k].x/HM_CELL)];
-        lvl=std::min(lvl,h-1.2f); if(k+1==r.pts.size()) lvl=std::min(lvl,0.0f);
+    for(int k=0;k<n;k++){
+        float h=hmAt((int)(r.pts[k].x/HM_CELL),(int)(r.pts[k].y/HM_CELL));
+        lvl=std::min(lvl,h-1.2f);
         r.level[k]=std::max(lvl,0.0f);
     }
-    float W=r.width, bank=14.0f;
-    for(size_t k=0;k+1<r.pts.size();k++){
+    // Ende im Meer: auslaufen lassen
+    for(int k=0;k<n;k++) if(r.level[k]<=0.05f) r.level[k]=0;
+    const float bank=14.0f;
+    for(int k=0;k+1<n;k++){
         const vec2&a=r.pts[k]; const vec2&b=r.pts[k+1];
-        float minx=std::min(a.x,b.x)-W-bank, maxx=std::max(a.x,b.x)+W+bank, minz=std::min(a.y,b.y)-W-bank, maxz=std::max(a.y,b.y)+W+bank;
+        float W=r.width*(0.55f+0.45f*(float)k/std::max(1,n-1));   // flussabwärts breiter
+        float minx=std::min(a.x,b.x)-W*1.3f-bank, maxx=std::max(a.x,b.x)+W*1.3f+bank, minz=std::min(a.y,b.y)-W*1.3f-bank, maxz=std::max(a.y,b.y)+W*1.3f+bank;
         for(int j=std::max(0,(int)(minz/HM_CELL));j<=std::min(HM_N-1,(int)(maxz/HM_CELL));j++)
         for(int i=std::max(0,(int)(minx/HM_CELL));i<=std::min(HM_N-1,(int)(maxx/HM_CELL));i++){
             float x=i*HM_CELL, z=j*HM_CELL, t; float d=segDist(x,z,a,b,t);
@@ -97,9 +104,47 @@ void World::carveRiver(River&r){
             float w=W*(1.0f+0.25f*vnoise(x*0.05f,z*0.05f,SEED+3));
             float&h=hm[j*HM_N+i];
             if(d<w){ float u=d/w; h=std::min(h,lv-0.5f-2.2f*(1-u*u)); wl[j*HM_N+i]=std::max(wl[j*HM_N+i],lv); }
-            else if(d<w+bank){ float s=smoothstepf(w,w+bank,d); h=std::min(h,lerpf(lv+0.35f,h,s)); if(d<w+2.5f) wl[j*HM_N+i]=std::max(wl[j*HM_N+i],lv); }
+            else if(d<w+bank){ float sm=smoothstepf(w,w+bank,d); h=std::min(h,lerpf(lv+0.35f,h,sm)); if(d<w+2.5f) wl[j*HM_N+i]=std::max(wl[j*HM_N+i],lv); }
         }
     }
+}
+
+// Fluss von einer Quelle im Gebirge bis zum Meer (oder bis zu einem anderen Fluss) verfolgen
+void World::traceRiver(vec2 src,Rng&rng){
+    // Grundrichtung folgt Gefälle + Zug zum Kartenrand; Mäander als seitliche Auslenkung (keine Schleifen)
+    std::vector<vec2> pts;
+    float W=WORLD_SIZE, c=W*0.5f;
+    vec2 base=src;
+    vec2 dir(src.x-c,src.y-c); { float l=std::sqrt(dir.x*dir.x+dir.y*dir.y); dir=l>0?vec2(dir.x/l,dir.y/l):vec2(1,0); }
+    float phase=rng.range(0,6.28f), amp=rng.range(14,26), freq=rng.range(0.16f,0.26f);
+    bool joined=false;
+    for(int step=0;step<900;step++){
+        float e=16; float gx=height(base.x-e,base.y)-height(base.x+e,base.y), gz=height(base.x,base.y-e)-height(base.x,base.y+e);
+        float gl=std::sqrt(gx*gx+gz*gz)+1e-4f; gx/=gl; gz/=gl;
+        float dl=base.x, dr=W-base.x, dt=base.y, db=W-base.y; vec2 edge;
+        float m=std::min(std::min(dl,dr),std::min(dt,db));
+        edge = m==dl?vec2(-1,0): m==dr?vec2(1,0): m==dt?vec2(0,-1):vec2(0,1);
+        float edgeW=0.35f+0.6f*clampf(step/250.0f,0,1);
+        vec2 want(gx*0.8f+edge.x*edgeW+dir.x*2.0f, gz*0.8f+edge.y*edgeW+dir.y*2.0f);
+        float wl2=std::sqrt(want.x*want.x+want.y*want.y)+1e-5f; want=vec2(want.x/wl2,want.y/wl2);
+        dir=vec2(lerpf(dir.x,want.x,0.15f),lerpf(dir.y,want.y,0.15f)); float d2=std::sqrt(dir.x*dir.x+dir.y*dir.y); dir=vec2(dir.x/d2,dir.y/d2);
+        base=vec2(base.x+dir.x*8,base.y+dir.y*8);
+        phase+=freq*(0.8f+0.4f*vnoise(base.x*0.004f,base.y*0.004f,SEED+77));
+        float off=std::sin(phase)*amp*clampf(step/12.0f,0,1);
+        vec2 pos(base.x-dir.y*off, base.y+dir.x*off);
+        if(pos.x<4||pos.y<4||pos.x>W-4||pos.y>W-4) break;
+        pts.push_back(pos);
+        if(height(pos.x,pos.y)<-3.0f) break;               // im Meer angekommen
+        for(auto&o:rivers){ for(size_t k=0;k+1<o.pts.size();k+=2){ float t; if(segDist(pos.x,pos.y,o.pts[k],o.pts[k+1],t)<10){ pts.push_back(vec2(lerpf(o.pts[k].x,o.pts[k+1].x,t),lerpf(o.pts[k].y,o.pts[k+1].y,t))); joined=true; break; } } if(joined) break; }
+        if(joined) break;
+    }
+    if(pts.size()<12) return;
+    River r; r.width=rng.range(5.0f,8.5f);
+    std::vector<vec2> sm=pts;
+    for(int pass=0;pass<2;pass++) for(size_t k=1;k+1<sm.size();k++) sm[k]=vec2((sm[k-1].x+sm[k].x*2+sm[k+1].x)*0.25f,(sm[k-1].y+sm[k].y*2+sm[k+1].y)*0.25f);
+    r.pts=sm;
+    carveRiver(r);
+    rivers.push_back(r);
 }
 
 // ---------------------------------------------------------------- Straßen
@@ -207,7 +252,7 @@ void World::genBuildingGeometry(const Building&b,MeshBuilder*mb,std::vector<AABB
     switch(b.type){
     case B_HOUSE: case B_HOUSE_RUIN: {
         bool ruin=b.type==B_HOUSE_RUIN;
-        vec3 wc = ruin? vec3(0.55f,0.54f,0.5f) : vec3(0.68f,0.66f,0.6f);
+        vec3 wc = ruin? vec3(0.52f,0.5f,0.46f) : vec3(0.66f,0.62f,0.55f);
         float H=3.2f, T=0.25f;
         box(-hw,0,-hd,hw,0.2f,hd,vec3(0.42f,0.4f,0.37f));
         wallX(bx,-hw,hw,-hd+T*0.5f,T,0.2f,H,{{0,1.3f,0,2.3f},{-2.4f,1.2f,1.0f,2.0f},{2.4f,1.2f,1.0f,2.0f}},wc);
@@ -230,10 +275,10 @@ void World::genBuildingGeometry(const Building&b,MeshBuilder*mb,std::vector<AABB
         wallZ(bx,-hd+T,hd-T,-hw+T*0.5f,T,0.25f,H,{{0,0.9f,1.0f,1.8f}},wc*0.96f);
         wallZ(bx,-hd+T,hd-T, hw-T*0.5f,T,0.25f,H,{},wc);
         // Schrägdach (nur Optik)
-        if(mb){ MeshBuilder rb; rb.color(0.36f,0.33f,0.31f,1.0f);
+        if(mb){ MeshBuilder rb; rb.color(0.36f,0.33f,0.31f,1.0f); rb.mat(1);
             mat4 m1=mat4::translate(vec3(0,H+0.25f+0.55f,-hd*0.5f))*mat4::rotX(0.38f); rb.box(vec3(0,0,0),vec3(hw+0.35f,0.06f,hd*0.56f+0.2f),&m1);
             mat4 m2=mat4::translate(vec3(0,H+0.25f+0.55f,hd*0.5f))*mat4::rotX(-0.38f); rb.box(vec3(0,0,0),vec3(hw+0.35f,0.06f,hd*0.56f+0.2f),&m2);
-            rb.color(wc.x*0.9f,wc.y*0.9f,wc.z*0.9f,1);
+            rb.color(wc.x*0.9f,wc.y*0.9f,wc.z*0.9f,1); rb.mat(2);
             rb.triFlat(vec3(-hw+0.05f,H+0.25f,-hd),vec3(-hw+0.05f,H+0.25f,hd),vec3(-hw+0.05f,H+1.35f,0));
             rb.triFlat(vec3(hw-0.05f,H+0.25f,hd),vec3(hw-0.05f,H+0.25f,-hd),vec3(hw-0.05f,H+1.35f,0));
             mat4 xf=mat4::translate(vec3(b.x,b.groundY,b.z))*mat4::rotY(b.rot*PI*0.5f); mb->append(rb,xf); }
@@ -241,7 +286,7 @@ void World::genBuildingGeometry(const Building&b,MeshBuilder*mb,std::vector<AABB
         lp={{-1.6f,0.3f,0.8f},{1.9f,0.95f,1.5f},{0.8f,0.3f,-1.2f}};
         break; }
     case B_WAREHOUSE: {
-        vec3 wc(0.55f,0.42f,0.32f); float H=6.0f, T=0.3f;
+        vec3 wc(0.58f,0.38f,0.24f); float H=6.0f, T=0.3f;
         box(-hw,0,-hd,hw,0.2f,hd,vec3(0.45f,0.44f,0.42f));
         wallX(bx,-hw,hw,-hd+T*0.5f,T,0.2f,H,{{-3.0f,5.0f,0,4.6f},{5.0f,1.2f,0,2.3f}},wc);
         wallX(bx,-hw,hw, hd-T*0.5f,T,0.2f,H,{{4.0f,1.2f,0,2.3f}},wc*0.92f);
@@ -271,7 +316,7 @@ void World::genBuildingGeometry(const Building&b,MeshBuilder*mb,std::vector<AABB
         lp={{-3.0f,1.15f,4.4f},{2.5f,0.2f,3.5f},{-2.0f,0.2f,2.5f},{1.5f,0.2f,-3.0f}};
         break; }
     case B_CONTAINER: {
-        vec3 cols[4]={{0.55f,0.22f,0.16f},{0.2f,0.33f,0.45f},{0.28f,0.42f,0.25f},{0.6f,0.45f,0.18f}};
+        vec3 cols[4]={{0.6f,0.2f,0.13f},{0.16f,0.33f,0.5f},{0.25f,0.43f,0.22f},{0.68f,0.47f,0.14f}};
         vec3 c=cols[rng.irange(0,3)];
         float H=2.6f, T=0.1f;
         box(-hw,0,-hd,hw,0.15f,hd,c*0.8f);
@@ -284,8 +329,10 @@ void World::genBuildingGeometry(const Building&b,MeshBuilder*mb,std::vector<AABB
     // Transformieren (90°-Schritte => Boxen bleiben achsparallel)
     mat4 xf=mat4::translate(vec3(b.x,b.groundY,b.z))*mat4::rotY(b.rot*PI*0.5f);
     auto tf=[&](const AABB&a){ vec3 p0=xf.transformPoint(a.mn), p1=xf.transformPoint(a.mx); AABB r; r.mn=vec3(std::min(p0.x,p1.x),std::min(p0.y,p1.y),std::min(p0.z,p1.z)); r.mx=vec3(std::max(p0.x,p1.x),std::max(p0.y,p1.y),std::max(p0.z,p1.z)); return r; };
-    for(auto&p:bx){ AABB r=tf(p.first); if(cols) cols->push_back(r); if(mb){ mb->color(p.second,0.9f); mb->boxMinMax(r.mn,r.mx,false);} }
-    for(auto&p:deco){ AABB r=tf(p.first); if(mb){ mb->color(p.second,0.9f); mb->boxMinMax(r.mn,r.mx,false);} }
+    int defMat = (b.type==B_SHACK||b.type==B_CABIN)?2 : (b.type==B_WAREHOUSE||b.type==B_CONTAINER)?1 : 0;
+    for(auto&p:bx){ AABB r=tf(p.first); if(cols) cols->push_back(r); if(mb){ mb->color(p.second,0.9f);
+        bool thinFloor=(r.mx.y-r.mn.y)<0.35f; mb->mat(thinFloor&&defMat!=2?0:defMat); mb->boxMinMax(r.mn,r.mx,false);} }
+    for(auto&p:deco){ AABB r=tf(p.first); if(mb){ mb->color(p.second,0.9f); mb->mat(defMat==1?1:2); mb->boxMinMax(r.mn,r.mx,false);} }
     if(loot) for(auto&q:lp) loot->push_back(xf.transformPoint(q));
 }
 
@@ -368,48 +415,183 @@ vec3 World::terrainColor(float x,float z,float h,const vec3&n,int s) const {
     return c;
 }
 
-// ---------------------------------------------------------------- Karte erzeugen
-void World::generate(){
+// ---------------------------------------------------------------- Wegsuche für Straßen (A* auf 16-m-Raster)
+bool World::findPath(vec2 a,vec2 b,std::vector<vec2>&out){
+    const float G=16; int N=(int)(WORLD_SIZE/G);
+    auto idx=[&](int i,int j){ return j*N+i; };
+    int si=(int)(a.x/G), sj=(int)(a.y/G), ti=(int)(b.x/G), tj=(int)(b.y/G);
+    std::vector<float> cost(N*N,1e30f); std::vector<int> from(N*N,-1); std::vector<uint8_t> closed(N*N,0);
+    auto cellCost=[&](int i,int j)->float{
+        float x=(i+0.5f)*G, z=(j+0.5f)*G; float h=height(x,z);
+        if(h<0.5f) return -1;                                   // Meer
+        float w=waterLevel(x,z); bool wet=w>h-0.2f && w>0.05f;
+        float sl=std::fabs(height(x+G,z)-height(x-G,z))+std::fabs(height(x,z+G)-height(x,z-G));
+        return 1.0f+sl*0.9f+(wet?14.0f:0.0f)+(h>45?6.0f:0.0f);
+    };
+    struct Q{ float f; int id; bool operator<(const Q&o)const{return f>o.f;} };
+    std::vector<Q> heap; auto push=[&](float f,int id){ heap.push_back({f,id}); std::push_heap(heap.begin(),heap.end()); };
+    cost[idx(si,sj)]=0; push(0,idx(si,sj));
+    int target=idx(ti,tj); int it=0;
+    while(!heap.empty()&&it<200000){ it++;
+        std::pop_heap(heap.begin(),heap.end()); Q q=heap.back(); heap.pop_back();
+        if(closed[q.id]) continue; closed[q.id]=1; if(q.id==target) break;
+        int ci=q.id%N, cj=q.id/N;
+        for(int dj=-1;dj<=1;dj++) for(int di=-1;di<=1;di++){ if(!di&&!dj) continue; int ni=ci+di, nj=cj+dj; if(ni<1||nj<1||ni>=N-1||nj>=N-1) continue;
+            int nid=idx(ni,nj); if(closed[nid]) continue; float c=cellCost(ni,nj); if(c<0) continue;
+            float nc=cost[q.id]+c*((di&&dj)?1.414f:1.0f);
+            if(nc<cost[nid]){ cost[nid]=nc; from[nid]=q.id; float hdist=std::sqrt((float)((ni-ti)*(ni-ti)+(nj-tj)*(nj-tj))); push(nc+hdist,nid); } }
+    }
+    if(from[target]<0) return false;
+    std::vector<vec2> rev; for(int c=target;c>=0;c=from[c]){ rev.push_back(vec2((c%N+0.5f)*G,(c/N+0.5f)*G)); if(c==idx(si,sj)) break; }
+    out.clear(); out.push_back(a);
+    for(int k=(int)rev.size()-2;k>=1;k-=3) out.push_back(rev[k]);
+    out.push_back(b);
+    return true;
+}
+
+// ---------------------------------------------------------------- Gebäude ohne Überlappung (auch nicht vor Türen)
+bool World::buildingFits(int type,float x,float z,int rot) const {
+    float w,d; switch(type){ case B_HOUSE: case B_HOUSE_RUIN: w=8; d=7; break; case B_SHACK: w=6; d=5; break; case B_WAREHOUSE: w=18; d=12; break; case B_GASSTATION: w=14; d=14; break; case B_CONTAINER: w=2.5f; d=6.2f; break; default: w=6; d=6; }
+    auto rect=[&](float bx,float bz,int r,float ww,float dd,float m,float front,vec2&mn,vec2&mx){
+        // lokale Front ist -z; Freiraum vor der Tür einbeziehen
+        float z0=-dd*0.5f-front-m, z1=dd*0.5f+m, x0=-ww*0.5f-m, x1=ww*0.5f+m;
+        vec2 c[4]={vec2(x0,z0),vec2(x1,z0),vec2(x0,z1),vec2(x1,z1)}; mn=vec2(1e9f,1e9f); mx=vec2(-1e9f,-1e9f);
+        float a=r*PI*0.5f, cs=std::cos(a), sn=std::sin(a);
+        for(auto&p:c){ float px=cs*p.x+sn*p.y, pz=-sn*p.x+cs*p.y; mn.x=std::min(mn.x,bx+px); mn.y=std::min(mn.y,bz+pz); mx.x=std::max(mx.x,bx+px); mx.y=std::max(mx.y,bz+pz); }
+    };
+    vec2 amn,amx; rect(x,z,rot,w,d,1.5f,4.0f,amn,amx);
+    if(amn.x<20||amn.y<20||amx.x>WORLD_SIZE-20||amx.y>WORLD_SIZE-20) return false;
+    for(auto&b:buildings){ vec2 bmn,bmx; rect(b.x,b.z,b.rot,b.w,b.d,1.5f,4.0f,bmn,bmx);
+        if(amn.x<bmx.x&&amx.x>bmn.x&&amn.y<bmx.y&&amx.y>bmn.y) return false; }
+    // nicht auf Straßen, nicht im Wasser, nicht zu steil
+    for(float zz=amn.y;zz<=amx.y;zz+=2) for(float xx=amn.x;xx<=amx.x;xx+=2){
+        if(distToRoad(xx,zz)<5.0f) return false;
+        float h=height(xx,zz); if(h<1.5f||waterLevel(xx,zz)>h-0.6f) return false; }
+    float h0=height(amn.x,amn.y), h1=height(amx.x,amx.y), h2=height(amn.x,amx.y), h3=height(amx.x,amn.y);
+    if(std::max(std::max(h0,h1),std::max(h2,h3))-std::min(std::min(h0,h1),std::min(h2,h3))>3.5f) return false;
+    return true;
+}
+
+void World::placeTowns(Rng&rng){
+    // Straßen in Orten verlaufen achsparallel -> Gebäude stehen sauber an der Straße
+    for(auto&t:towns){
+        if(t.type==0){ // Siedlung: Häuser beidseitig einer Ortsstraße
+            bool alongX = t.alongX;
+            for(int k=-4;k<=4;k++) for(int side=-1;side<=1;side+=2){
+                if(rng.f()<0.2f) continue;
+                float along=k*21.0f+rng.range(-2,2), off=side*16.0f;
+                float x= alongX? t.x+along : t.x+off, z= alongX? t.z+off : t.z+along;
+                int rot = alongX? (side<0?2:0) : (side<0?3:1);  // Tür zur Straße
+                float q=rng.f(); int type= q<0.55f?B_HOUSE : q<0.8f?B_HOUSE_RUIN : B_SHACK;
+                if(buildingFits(type,x,z,rot)) addBuilding(type,x,z,rot);
+            }
+        } else if(t.type==1){ // Industrie: Lagerhallen + Containerreihen
+            for(int k=0;k<4;k++){ float x=t.x+rng.range(-55,55), z=t.z+rng.range(-55,55); int rot=rng.irange(0,3); if(buildingFits(B_WAREHOUSE,x,z,rot)) addBuilding(B_WAREHOUSE,x,z,rot); }
+            for(int row=0;row<3;row++){ float bx=t.x+rng.range(-50,50), bz=t.z+rng.range(-50,50); int rot=rng.irange(0,1)*2;
+                for(int k=0;k<4;k++){ float x=bx+k*5.5f, z=bz; if(buildingFits(B_CONTAINER,x,z,rot)) addBuilding(B_CONTAINER,x,z,rot); } }
+        } else { // Hütten verstreut
+            for(int k=0;k<4;k++){ float x=t.x+rng.range(-70,70), z=t.z+rng.range(-70,70); int rot=rng.irange(0,3); int type=rng.f()<0.6f?B_CABIN:B_SHACK; if(buildingFits(type,x,z,rot)) addBuilding(type,x,z,rot); }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Holzbrücken über Flüsse
+void World::addFootBridges(Rng&rng){
+    footBridges.clear();
+    for(auto&r:rivers){
+        int n=(int)r.pts.size(); int next=rng.irange(18,30);
+        for(int k=next;k<n-10;k++){
+            if(k<next) continue;
+            vec2 a=r.pts[k-1], b=r.pts[k+1]; float dx=b.x-a.x, dz=b.y-a.y, l=std::sqrt(dx*dx+dz*dz); if(l<1e-3f) continue; dx/=l; dz/=l;
+            if(std::fabs(dx)<0.85f&&std::fabs(dz)<0.85f) continue;      // nur annähernd achsparallele Stellen
+            if(r.level[k]<=0.05f) break;                                   // nicht im Mündungsbereich
+            vec2 c=r.pts[k]; if(distToRoad(c.x,c.y)<25) { continue; }
+            bool spanX = std::fabs(dz)>std::fabs(dx);                   // Fluss läuft in z -> Brücke in x
+            float lv=r.level[k], deck=lv+1.4f;
+            // Enden suchen, bis das Ufer hoch genug ist
+            float e0=0,e1=0; bool ok0=false, ok1=false;
+            for(float t=3;t<40;t+=1){ float x=spanX?c.x-t:c.x, z=spanX?c.y:c.y-t; if(!ok0&&height(x,z)>=deck-0.45f){ e0=t; ok0=true; }
+                                      x=spanX?c.x+t:c.x; z=spanX?c.y:c.y+t; if(!ok1&&height(x,z)>=deck-0.45f){ e1=t; ok1=true; } }
+            if(!ok0||!ok1) continue;
+            FootBridge fb; fb.width=2.4f; fb.a=spanX?vec3(c.x-e0-1,deck,c.y):vec3(c.x,deck,c.y-e0-1); fb.b=spanX?vec3(c.x+e1+1,deck,c.y):vec3(c.x,deck,c.y+e1+1);
+            footBridges.push_back(fb);
+            next=k+rng.irange(28,45);   // etwa alle 250-350 m
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Welt erzeugen
+void World::generate(uint32_t seedIn,int sizeMeters){
     double t0=nowSeconds();
+    seed=seedIn; sizeM=sizeMeters; SEED=seedIn*2654435761u+12345u;
+    WORLD_SIZE=(float)sizeMeters; HM_N=sizeMeters/2+1; CHUNKS=sizeMeters/64;
+    chunks.clear(); chunks.resize(CHUNKS*CHUNKS);
+    Rng rng(SEED^0x9e3779b9u);
     hm.assign(HM_N*HM_N,0); wl.assign(HM_N*HM_N,0); surf.assign(HM_N*HM_N,0); roadMask.assign(HM_N*HM_N,0);
+    rivers.clear(); lakes.clear(); roads.clear(); buildings.clear(); towns.clear();
+    float W=WORLD_SIZE;
+    // Gebirgszüge
+    ranges.clear(); int nr=1+sizeMeters/700;
+    for(int k=0;k<nr;k++){ std::vector<vec2> rg; vec2 p(rng.range(W*0.2f,W*0.8f),rng.range(W*0.2f,W*0.8f)); float a=rng.range(0,6.28f);
+        rg.push_back(p); int segs=rng.irange(2,4); for(int s=0;s<segs;s++){ a+=rng.range(-0.7f,0.7f); float L=rng.range(120,220); p=vec2(clampf(p.x+std::cos(a)*L,W*0.12f,W*0.88f),clampf(p.y+std::sin(a)*L,W*0.12f,W*0.88f)); rg.push_back(p); }
+        ranges.push_back(rg); }
     for(int j=0;j<HM_N;j++) for(int i=0;i<HM_N;i++) hm[j*HM_N+i]=baseHeight(i*HM_CELL,j*HM_CELL);
 
-    // Seen
-    lakes={{330,655,34,0},{815,705,28,0},{165,830,18,0},{560,300,22,0}};
-    for(auto&l:lakes){ float s=1e9f; for(int a=0;a<12;a++){ float an=a*PI/6; s=std::min(s,height(l.x+std::cos(an)*l.r*1.3f,l.z+std::sin(an)*l.r*1.3f)); } l.level=std::max(0.6f,s-1.0f); carveLake(l); }
-    // Flüsse (vom Gebirge zum Meer)
-    River r1; r1.width=7.5f; r1.pts={{705,330},{665,410},{620,480},{585,560},{555,640},{520,720},{480,800},{455,880},{440,960},{432,1020}};
-    River r2; r2.width=4.5f; r2.pts={{215,345},{240,420},{262,500},{290,580},{312,630}};
-    River r3; r3.width=4.0f; r3.pts={{860,460},{850,560},{835,640},{818,690}};
-    River r4; r4.width=5.0f; r4.pts={{815,730},{850,800},{900,880},{960,960},{1015,1015}};
-    rivers={r1,r2,r3,r4};
-    for(auto&r:rivers) carveRiver(r);
+    // Flüsse: Quellen an Berghängen
+    int nRiv=2+sizeMeters/512; std::vector<vec2> sources;
+    for(int tries=0;tries<4000&&(int)sources.size()<nRiv;tries++){
+        vec2 p(rng.range(W*0.15f,W*0.85f),rng.range(W*0.15f,W*0.85f)); float h=height(p.x,p.y);
+        if(h<26||h>75) continue; bool far=true; for(auto&q:sources) if(dist2D(p.x,p.y,q.x,q.y)<W*0.22f) far=false; if(!far) continue;
+        sources.push_back(p); }
+    if(sources.size()<2){ sources.push_back(vec2(W*0.4f,W*0.45f)); sources.push_back(vec2(W*0.6f,W*0.55f)); }
+    for(auto&s2:sources) traceRiver(s2,rng);
 
-    // Straßen
-    Road a; a.pts={{40,560},{120,548},{210,540},{300,524},{390,520},{470,528},{545,540},{620,548},{700,566},{790,590},{880,612},{985,630}};
-    Road b; b.pts={{470,528},{468,450},{455,370},{440,290},{425,210},{415,150},{410,90}};
-    Road c; c.pts={{620,548},{640,620},{672,700},{712,770},{760,840},{800,900}};
-    Road d; d.pts={{210,540},{200,620},{185,700},{175,780},{180,860}};
-    roads={a,b,c,d};
+    // Seen im Flachland, nicht direkt auf Flüssen
+    int nLake=2+sizeMeters/512;
+    for(int tries=0;tries<3000&&(int)lakes.size()<nLake;tries++){
+        float x=rng.range(W*0.15f,W*0.85f), z=rng.range(W*0.15f,W*0.85f); float h=height(x,z);
+        if(h<5||h>28||waterLevel(x,z)>0.05f) continue; bool ok=true;
+        for(auto&l:lakes) if(dist2D(x,z,l.x,l.z)<200) ok=false;
+        for(auto&r:rivers) for(size_t k=0;k<r.pts.size()&&ok;k+=3) if(dist2D(x,z,r.pts[k].x,r.pts[k].y)<70) ok=false;
+        if(!ok) continue;
+        Lake l; l.x=x; l.z=z; l.r=rng.range(18,40);
+        float sMin=1e9f; for(int a=0;a<12;a++){ float an=a*PI/6; sMin=std::min(sMin,height(x+std::cos(an)*l.r*1.3f,z+std::sin(an)*l.r*1.3f)); }
+        l.level=std::max(0.6f,sMin-1.0f); carveLake(l); lakes.push_back(l);
+    }
+
+    // Ortschaften auf flachem, trockenem Land
+    int nTown=3+sizeMeters/512;
+    for(int tries=0;tries<6000&&(int)towns.size()<nTown;tries++){
+        float x=rng.range(W*0.15f,W*0.85f), z=rng.range(W*0.15f,W*0.85f); float h=height(x,z);
+        if(h<3||h>30) continue; bool ok=true;
+        for(auto&t:towns) if(dist2D(x,z,t.x,t.z)<W*0.2f) ok=false;
+        for(int a=0;a<8&&ok;a++){ float an=a*PI/4; float xx=x+std::cos(an)*45, zz=z+std::sin(an)*45; float hh=height(xx,zz); if(hh<2||waterLevel(xx,zz)>hh-0.5f||std::fabs(hh-h)>6) ok=false; }
+        if(!ok) continue;
+        TownSite t; t.x=x; t.z=z; t.alongX=rng.f()<0.5f; t.type= towns.size()==0?0 : towns.size()==1?1 : towns.size()==2?0 : (rng.f()<0.5f?2:0);
+        towns.push_back(t);
+    }
+    // Straßennetz: minimaler Spannbaum + eine Querverbindung
+    std::vector<std::pair<int,int>> edges;
+    if(towns.size()>1){ std::vector<bool> in(towns.size(),false); in[0]=true;
+        for(size_t k=1;k<towns.size();k++){ float best=1e9f; int bi=-1,bj=-1;
+            for(size_t i=0;i<towns.size();i++) if(in[i]) for(size_t j=0;j<towns.size();j++) if(!in[j]){ float d=dist2D(towns[i].x,towns[i].z,towns[j].x,towns[j].z); if(d<best){best=d;bi=(int)i;bj=(int)j;} }
+            if(bj<0) break; in[bj]=true; edges.push_back({bi,bj}); }
+        if(towns.size()>3) edges.push_back({0,(int)towns.size()-1}); }
+    for(auto&e:edges){ std::vector<vec2> path; if(findPath(vec2(towns[e.first].x,towns[e.first].z),vec2(towns[e.second].x,towns[e.second].z),path)&&path.size()>=2){ Road r; r.pts=path; roads.push_back(r); } }
+    // Ortsstraßen (achsparallel) in Siedlungen
+    for(auto&t:towns) if(t.type==0){ Road r; bool alongX=t.alongX; r.pts= alongX? std::vector<vec2>{vec2(t.x-95,t.z),vec2(t.x,t.z),vec2(t.x+95,t.z)} : std::vector<vec2>{vec2(t.x,t.z-95),vec2(t.x,t.z),vec2(t.x,t.z+95)}; roads.push_back(r); }
     for(auto&r:roads) buildRoad(r);
 
     // Gebäude
-    buildings.clear();
-    // Siedlung an der Hauptstraße
-    float tx[]={262,282,302,322,342,362,382};
-    for(int k=0;k<7;k++){ int t=(k%3==2)?B_HOUSE_RUIN:(k==4?B_SHACK:B_HOUSE); addBuilding(t,tx[k],524-17.0f,2); }
-    float tx2[]={270,292,316,340,366};
-    for(int k=0;k<5;k++){ int t=(k%2)?B_HOUSE:(k==2?B_SHACK:B_HOUSE_RUIN); addBuilding(t,tx2[k],524+16.0f,0); }
-    // Industriegebiet im Norden
-    addBuilding(B_WAREHOUSE,385,175,1); addBuilding(B_WAREHOUSE,460,195,3); addBuilding(B_WAREHOUSE,405,120,0);
-    for(int k=0;k<6;k++) addBuilding(B_CONTAINER,440.0f+(k%3)*6.0f,140.0f+(k/3)*9.0f,(k%2)*2);
-    addBuilding(B_CONTAINER,372,215,1); addBuilding(B_CONTAINER,378,222,0);
-    // Tankstelle
-    addBuilding(B_GASSTATION,705,585,0);
-    // Hütten im Wald
-    addBuilding(B_CABIN,150,385,1); addBuilding(B_CABIN,632,838,2); addBuilding(B_CABIN,880,520,3); addBuilding(B_CABIN,262,770,0);
-    addBuilding(B_SHACK,120,700,1); addBuilding(B_HOUSE_RUIN,560,410,0); addBuilding(B_SHACK,760,410,2);
-    addBuilding(B_HOUSE,195,575,1); addBuilding(B_HOUSE_RUIN,520,690,3); addBuilding(B_SHACK,820,860,0);
+    { Rng brng(SEED+55); placeTowns(brng);
+      // Ortsstraßen-Ausrichtung in placeTowns muss zur Straße passen: Siedlungen nutzen dieselbe Achse
+      // Tankstellen an der längsten Straße
+      for(auto&r:roads){ if(r.s.size()<120) continue; size_t k=r.s.size()/2; vec3 c=r.s[k].c, n=r.s[k].n;
+          int rot = std::fabs(n.x)>std::fabs(n.z) ? (n.x>0?3:1) : (n.z>0?2:0);
+          vec3 p=c+n*15.0f; if(buildingFits(B_GASSTATION,p.x,p.z,rot)){ addBuilding(B_GASSTATION,p.x,p.z,rot); break; } }
+      // einzelne Hütten im Wald
+      for(int k=0;k<sizeMeters/200;k++){ for(int tr=0;tr<40;tr++){ float x=brng.range(W*0.12f,W*0.88f), z=brng.range(W*0.12f,W*0.88f); if(forestMask(x,z)<0.5f) continue; int rot=brng.irange(0,3); if(buildingFits(B_CABIN,x,z,rot)){ addBuilding(B_CABIN,x,z,rot); break; } } }
+    }
 
     // Oberflächen
     for(int j=0;j<HM_N;j++) for(int i=0;i<HM_N;i++){
@@ -421,6 +603,8 @@ void World::generate(){
         else if(h<w+1.5f) s=3; else if(h>78&&n.y>0.6f) s=4; else if(n.y<0.75f) s=2; else if(forestMask(x,z)>0.55f) s=6; else s=0;
     }
 
+    addFootBridges(rng);
+
     // Kollisionsboxen + Lootpunkte
     boxes.clear(); lootSpawns.clear();
     for(size_t bi=0;bi<buildings.size();bi++){
@@ -428,21 +612,21 @@ void World::generate(){
         genBuildingGeometry(buildings[bi],nullptr,&cols,&lp);
         for(auto&c:cols) boxes.push_back(c);
         int table = buildings[bi].type==B_WAREHOUSE||buildings[bi].type==B_CONTAINER ? 1 : (buildings[bi].type==B_GASSTATION?2:0);
-        for(auto&p:lp){ LootSpawn s; s.pos=p; s.table=table; s.building=(int)bi; lootSpawns.push_back(s); }
+        for(auto&p:lp){ LootSpawn ls; ls.pos=p; ls.table=table; ls.building=(int)bi; lootSpawns.push_back(ls); }
     }
-    // Lootpunkte an Straßen (Wracks/Straßenrand)
-    Rng rng(SEED+7);
-    for(auto&r:roads) for(size_t k=20;k<r.s.size();k+=55){ if(r.s[k].bridge) continue; float side=rng.f()<0.5f?-1.0f:1.0f; vec3 p=r.s[k].c+r.s[k].n*(side*6.0f); p.y=height(p.x,p.z)+0.05f; LootSpawn s; s.pos=p; s.table=3; s.building=-1; lootSpawns.push_back(s); }
-    // Brücken als begehbare Boxen
+    Rng lrng(SEED+7);
+    for(auto&r:roads) for(size_t k=20;k<r.s.size();k+=55){ if(r.s[k].bridge) continue; float side=lrng.f()<0.5f?-1.0f:1.0f; vec3 p=r.s[k].c+r.s[k].n*(side*6.0f); p.y=height(p.x,p.z)+0.05f; if(waterLevel(p.x,p.z)>p.y-0.3f) continue; LootSpawn ls; ls.pos=p; ls.table=3; ls.building=-1; lootSpawns.push_back(ls); }
     for(auto&r:roads) for(size_t k=0;k+1<r.s.size();k++){
         if(!r.s[k].bridge||!r.s[k+1].bridge) continue;
-        vec3 a=r.s[k].c, b=r.s[k+1].c; AABB bb;
-        float hw=4.2f; vec3 n=r.s[k].n;
+        vec3 a=r.s[k].c, b=r.s[k+1].c; AABB bb; float hw=4.2f; vec3 n=r.s[k].n;
         vec3 c0=a+n*hw, c1=a-n*hw, c2=b+n*hw, c3=b-n*hw;
         bb.mn=vec3(std::min(std::min(c0.x,c1.x),std::min(c2.x,c3.x)), std::min(a.y,b.y)-0.6f, std::min(std::min(c0.z,c1.z),std::min(c2.z,c3.z)));
         bb.mx=vec3(std::max(std::max(c0.x,c1.x),std::max(c2.x,c3.x)), std::max(a.y,b.y)+0.02f, std::max(std::max(c0.z,c1.z),std::max(c2.z,c3.z)));
         bb.kind=1; boxes.push_back(bb);
     }
+    for(auto&f:footBridges){ AABB bb; bb.mn=vec3(std::min(f.a.x,f.b.x),f.a.y-0.3f,std::min(f.a.z,f.b.z)); bb.mx=vec3(std::max(f.a.x,f.b.x),f.a.y,std::max(f.a.z,f.b.z));
+        if(std::fabs(f.a.x-f.b.x)>std::fabs(f.a.z-f.b.z)){ bb.mn.z-=f.width*0.5f; bb.mx.z+=f.width*0.5f; } else { bb.mn.x-=f.width*0.5f; bb.mx.x+=f.width*0.5f; }
+        bb.kind=1; boxes.push_back(bb); }
     for(int cz=0;cz<CHUNKS;cz++) for(int cx=0;cx<CHUNKS;cx++){ Chunk&c=chunks[cz*CHUNKS+cx]; c.cx=cx; c.cz=cz; c.colliders.clear(); c.loot.clear(); }
     for(size_t k=0;k<boxes.size();k++){
         int x0=(int)clampf(boxes[k].mn.x/CHUNK_SIZE,0,CHUNKS-1), x1=(int)clampf(boxes[k].mx.x/CHUNK_SIZE,0,CHUNKS-1);
@@ -453,11 +637,21 @@ void World::generate(){
 
     placeProps();
 
-    // Spawnpunkte am Strand
+    // Spawnpunkte am Meeresstrand
     spawnPoints.clear();
-    for(int a2=0;a2<64;a2++){ float an=a2*2*PI/64; for(float rr=470;rr>250;rr-=4){ float x=512+std::cos(an)*rr, z=512+std::sin(an)*rr; float h=height(x,z); if(h>1.4f&&h<4.0f&&normal(x,z).y>0.9f&&waterLevel(x,z)<h-0.5f){ spawnPoints.push_back(vec3(x,h,z)); break; } } }
-    if(spawnPoints.empty()) spawnPoints.push_back(vec3(300,height(300,560),560));
-    logMsg("Welt erzeugt in %.0f ms: %d Objekte, %d Gebäude, %d Lootpunkte",(nowSeconds()-t0)*1000,(int)props.size(),(int)buildings.size(),(int)lootSpawns.size());
+    for(int tries=0;tries<20000&&spawnPoints.size()<48;tries++){
+        float x=rng.range(30,W-30), z=rng.range(30,W-30); float h=height(x,z);
+        if(h<1.3f||h>4.0f||normal(x,z).y<0.9f||waterLevel(x,z)>0.05f) continue;
+        bool sea=false; for(int a=0;a<8&&!sea;a++){ float an=a*PI/4; if(height(x+std::cos(an)*30,z+std::sin(an)*30)<-1) sea=true; }
+        if(sea) spawnPoints.push_back(vec3(x,h,z));
+    }
+    if(spawnPoints.empty()) spawnPoints.push_back(vec3(W*0.5f,height(W*0.5f,W*0.5f),W*0.5f));
+    // Airboat-Plätze: Seen, Flüsse, Küste
+    boatSpawns.clear();
+    for(auto&l:lakes) boatSpawns.push_back(vec3(l.x,l.level,l.z));
+    for(auto&r:rivers){ int k=(int)r.pts.size()/2; if(k>0&&r.level[k]>0.3f) boatSpawns.push_back(vec3(r.pts[k].x,r.level[k],r.pts[k].y)); }
+    for(size_t k=0;k<spawnPoints.size()&&k<12;k+=4){ vec3 p=spawnPoints[k]; for(int a=0;a<16;a++){ float an=a*PI/8; float x=p.x+std::cos(an)*35, z=p.z+std::sin(an)*35; if(height(x,z)<-1.2f){ boatSpawns.push_back(vec3(x,0,z)); break; } } }
+    logMsg("Welt (Seed %u, %d m) erzeugt in %.0f ms: %d Objekte, %d Gebäude, %d Flüsse, %d Seen, %d Brücken, %d Orte",seed,sizeMeters,(nowSeconds()-t0)*1000,(int)props.size(),(int)buildings.size(),(int)rivers.size(),(int)lakes.size(),(int)footBridges.size(),(int)towns.size());
 }
 
 // ---------------------------------------------------------------- Meshes pro Chunk
@@ -528,7 +722,7 @@ void World::buildChunkMeshes(Chunk&c){
                     mb.quad(ma+a.n*-0.12f+o,mbp+b.n*-0.12f+o,mbp+b.n*0.12f+o,ma+a.n*0.12f+o);
                 }
                 if(a.bridge&&b.bridge){
-                    mb.color(0.5f,0.49f,0.46f,0.8f);
+                    mb.color(0.5f,0.49f,0.46f,0.8f); mb.mat(0);
                     // Unterseite + Geländer
                     vec3 dn(0,-0.6f,0);
                     mb.quad(al+dn,ar+dn,br+dn,bl+dn);
@@ -539,6 +733,20 @@ void World::buildChunkMeshes(Chunk&c){
                     if(k%8==0){ float gy=height(a.c.x,a.c.z); mb.color(0.45f,0.44f,0.41f,0.9f); mb.boxMinMax(vec3(a.c.x-0.7f,gy-1,a.c.z-0.7f),vec3(a.c.x+0.7f,a.c.y-0.6f,a.c.z+0.7f)); }
                 }
             }
+        }
+        for(auto&f:footBridges){ vec3 mid=(f.a+f.b)*0.5f; if(chunkIndex(mid.x,mid.z)!=c.cz*CHUNKS+c.cx) continue;
+            bool alongX=std::fabs(f.a.x-f.b.x)>std::fabs(f.a.z-f.b.z); float L=alongX?std::fabs(f.b.x-f.a.x):std::fabs(f.b.z-f.a.z); float hw=f.width*0.5f;
+            vec3 s0=alongX?vec3(std::min(f.a.x,f.b.x),f.a.y,f.a.z):vec3(f.a.x,f.a.y,std::min(f.a.z,f.b.z));
+            int planks=(int)(L/0.45f);
+            for(int k=0;k<planks;k++){ float o=k*0.45f; float sh=0.85f+0.15f*hashf(k,3,SEED); mb.color(0.47f*sh,0.34f*sh,0.21f*sh,1.0f); mb.mat(2);
+                vec3 mn=alongX?vec3(s0.x+o+0.02f,s0.y-0.12f,s0.z-hw):vec3(s0.x-hw,s0.y-0.12f,s0.z+o+0.02f);
+                vec3 mx=alongX?vec3(s0.x+o+0.43f,s0.y,s0.z+hw):vec3(s0.x+hw,s0.y,s0.z+o+0.43f); mb.boxMinMax(mn,mx); }
+            mb.color(0.36f,0.26f,0.16f,1.0f);
+            for(int side=-1;side<=1;side+=2){ // Geländer
+                vec3 r0=alongX?vec3(s0.x,s0.y+0.9f,s0.z+side*hw):vec3(s0.x+side*hw,s0.y+0.9f,s0.z);
+                vec3 mn=alongX?vec3(r0.x,r0.y,r0.z-0.05f):vec3(r0.x-0.05f,r0.y,r0.z), mx=alongX?vec3(r0.x+L,r0.y+0.1f,r0.z+0.05f):vec3(r0.x+0.05f,r0.y+0.1f,r0.z+L); mb.boxMinMax(mn,mx);
+                for(float o=0;o<=L;o+=2.0f){ vec3 p0=alongX?vec3(s0.x+o,0,s0.z+side*hw):vec3(s0.x+side*hw,0,s0.z+o); float gy=std::min(height(p0.x,p0.z),s0.y-0.1f);
+                    mb.boxMinMax(vec3(p0.x-0.07f,gy-0.5f,p0.z-0.07f),vec3(p0.x+0.07f,s0.y+1.0f,p0.z+0.07f)); } }
         }
         if(!mb.idx.empty()){ for(auto&v:mb.v){ ymin=std::min(ymin,v.py); ymax=std::max(ymax,v.py);} c.statics.upload(mb); }
     }

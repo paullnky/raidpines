@@ -24,6 +24,7 @@ struct Models {
     Mesh part[BP_COUNT][M_COUNT];
     Mesh deploy[D_COUNT];
     Mesh arm, grass, muzzleFlash, airboat, airboatFan;
+    Mesh pTorso, pHead, pArm, pLeg;   // Spielermodell (Drehpunkte: Hüfte/Schulter oben)
     vec3 muzzle[ITEM_COUNT];
     void build();
     void destroy();

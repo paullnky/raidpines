@@ -16,7 +16,7 @@ public:
     SceneSettings set;
     int visibleChunks=0;
     void update(float dt,const vec3&cam);
-    void drawOpaque(const vec3&cam);
+    void drawOpaque(const vec3&cam);   // im Schattendurchgang nur Schattenwerfer in Reichweite
     void drawWater(const vec3&cam);
 private:
     std::vector<InstData> inst[P_COUNT][2];

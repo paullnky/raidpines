@@ -21,7 +21,9 @@ struct MeshBuilder {
     std::vector<Vtx> v;
     std::vector<uint32_t> idx;
     uint8_t cr=255,cg=255,cb=255,ca=255; int8_t flag=0;
-    void color(float r,float g,float b,float detail=1.0f){cr=(uint8_t)(clampf(r,0,1)*255);cg=(uint8_t)(clampf(g,0,1)*255);cb=(uint8_t)(clampf(b,0,1)*255);ca=(uint8_t)(clampf(detail,0,1)*255);}
+    // Alpha: 0..170 = Stärke der Feinstruktur; 190+12*m = Material m (0 Beton, 1 Wellblech, 2 Holzbretter, 3 Steinblöcke)
+    void color(float r,float g,float b,float detail=1.0f){cr=(uint8_t)(clampf(r,0,1)*255);cg=(uint8_t)(clampf(g,0,1)*255);cb=(uint8_t)(clampf(b,0,1)*255);ca=(uint8_t)(clampf(detail,0,1)*170);}
+    void mat(int m){ ca=(uint8_t)(190+12*m); }
     void color(const vec3&c,float detail=1.0f){color(c.x,c.y,c.z,detail);}
     uint32_t vert(const vec3&p,const vec3&n){
         Vtx t; t.px=p.x;t.py=p.y;t.pz=p.z; vec3 nn=normalize(n);
@@ -65,6 +67,7 @@ struct LightEnv {
     vec3 fogCol=vec3(0.62f,0.68f,0.74f); float fogDensity=0.004f;
     vec3 skyTop=vec3(0.32f,0.48f,0.72f), skyHorizon=vec3(0.66f,0.72f,0.78f);
     float time=0; float night=0;
+    float exposure=0.92f;
 };
 
 struct RenderStats { int drawCalls=0; int tris=0; int chunksDrawn=0; int instances=0; void reset(){drawCalls=tris=chunksDrawn=instances=0;} };
@@ -77,6 +80,16 @@ public:
     LightEnv env; mat4 view, proj, vp; vec3 camPos; ViewCone viewCone;
     RenderStats stats; int detailLevel=2; // 0=aus 1=einfach 2=voll
     int waterQuality=1; int cloudQuality=1;
+    // Detailtextur (Gras, Körnung, Fels) mit Mipmaps -> kein Flimmern/Verpixeln
+    GLuint detailTex=0, matTex=0;
+    // Schatten
+    Shader shadow, shadowInst; GLuint shadowFbo=0, shadowTex=0; int shadowRes=0; bool shadowPass=false; int shadowQuality=1; float shadowRange=60;
+    mat4 lightVP; bool shadowsReady=false;
+    void ensureShadowMap(int res); void genDetailTexture();
+    void beginShadowPass(const vec3&center);
+    void endShadowPass();
+    bool terrainMode=false; void setTerrain(bool t);
+    GLuint waterDepthTex=0; float worldSize=1536; void uploadWaterDepth(const std::vector<uint8_t>&d,int n);
 
     bool init();
     void beginScene(const mat4&v,const mat4&p,const vec3&cam);

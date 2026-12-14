@@ -41,7 +41,13 @@ void UI::quad(float x,float y,float w,float h,float u0,float v0,float u1,float v
 }
 void UI::rect(float x,float y,float w,float h,const Col&c){ float u=(FONT_AW-4)/(float)FONT_AW, v=(FONT_AH-4)/(float)FONT_AH; quad(x,y,w,h,u,v,u,v,c,0); }
 void UI::frame(float x,float y,float w,float h,float t,const Col&c){ rect(x,y,w,t,c); rect(x,y+h-t,w,t,c); rect(x,y+t,t,h-2*t,c); rect(x+w-t,y+t,t,h-2*t,c); }
-void UI::panel(float x,float y,float w,float h,float a){ rect(x,y,w,h,Col(0.08f,0.085f,0.08f,a)); frame(x,y,w,h,2,Col(0.55f,0.5f,0.42f,0.55f*a/0.82f)); }
+void UI::panel(float x,float y,float w,float h,float a){
+    float k=std::min(18.0f,std::min(w,h)*0.2f);
+    chamfer(x,y,w,h,k,Col(0.055f,0.06f,0.055f,a));
+    chamfer(x+3,y+3,w-6,h*0.35f,k*0.8f,Col(1,1,1,0.025f*a));                 // leichter Glanz oben
+    chamferFrame(x,y,w,h,k,2,Col(0.42f,0.38f,0.3f,0.75f*a/0.82f));
+    brackets(x-2,y-2,w+4,h+4,std::min(26.0f,w*0.2f),3,Col(0.88f,0.52f,0.2f,0.85f*a/0.82f));
+}
 void UI::circle(float cx,float cy,float r,const Col&c){ quad(cx-r,cy-r,2*r,2*r,-1,-1,1,1,c,2); }
 void UI::ring(float cx,float cy,float r,const Col&c){ quad(cx-r,cy-r,2*r,2*r,-1,-1,1,1,c,3); }
 void UI::icon(float x,float y,float s,int item,const Col&c){
@@ -50,16 +56,56 @@ void UI::icon(float x,float y,float s,int item,const Col&c){
     quad(x,y,s,s,u0,v1,u1,v0,c,1);  // FBO-Bild ist vertikal gespiegelt
 }
 
-const FontGlyph* UI::glyph(int code)const{ for(int i=0;i<FONT_GLYPH_COUNT;i++) if(FONT_GLYPHS[i].code==code) return &FONT_GLYPHS[i]; return code=='?'?nullptr:glyph('?'); }
-float UI::textWidth(const std::string&s,float size){ float k=size/FONT_SIZE, w=0; size_t i=0; while(i<s.size()){ int c=utf8Next(s,i); const FontGlyph*g=glyph(c); if(g) w+=g->adv*k; } return w; }
-float UI::text(float x,float y,float size,const std::string&s,const Col&c,int align){
-    float k=size/FONT_SIZE; float w=textWidth(s,size);
+const FontGlyph* UI::glyph(int code,int font)const{
+    const FontGlyph* tab= font?FONTH_GLYPHS:FONT_GLYPHS;
+    for(int i=0;i<FONT_GLYPH_COUNT;i++) if(tab[i].code==code) return &tab[i];
+    return code=='?'?nullptr:glyph('?',font);
+}
+std::string UI::upper(const std::string&s){
+    std::string o; size_t i=0;
+    while(i<s.size()){ size_t st=i; int c=utf8Next(s,i);
+        if(c>='a'&&c<='z') o+=(char)(c-32);
+        else if(c==0xE4) o+="\xC3\x84"; else if(c==0xF6) o+="\xC3\x96"; else if(c==0xFC) o+="\xC3\x9C"; else if(c==0xDF) o+="SS";
+        else o+=s.substr(st,i-st); }
+    return o;
+}
+float UI::textWidth(const std::string&s,float size,int font){ float k=size/(font?FONTH_SIZE:FONT_SIZE), w=0; size_t i=0; while(i<s.size()){ int c=utf8Next(s,i); const FontGlyph*g=glyph(c,font); if(g) w+=g->adv*k; } return w; }
+float UI::text(float x,float y,float size,const std::string&s,const Col&c,int align,int font){
+    int CW=font?FONTH_CW:FONT_CW, CH=font?FONTH_CH:FONT_CH; float k=size/(font?FONTH_SIZE:FONT_SIZE); float w=textWidth(s,size,font);
     if(align==1) x-=w*0.5f; else if(align==2) x-=w;
+    if(font) y-=size*0.12f;
+    // dezenter Schatten für Lesbarkeit
     float cx=x; size_t i=0;
-    while(i<s.size()){ int code=utf8Next(s,i); const FontGlyph*g=glyph(code); if(!g) continue;
-        if(code!=' ') quad(cx-2*k,y-2*k,FONT_CW*k,FONT_CH*k,(float)g->x/FONT_AW,(float)g->y/FONT_AH,(float)(g->x+FONT_CW)/FONT_AW,(float)(g->y+FONT_CH)/FONT_AH,c,0);
-        cx+=g->adv*k; }
+    for(int pass=0;pass<2;pass++){ cx=x; i=0; Col cc= pass==0? Col(0,0,0,c.a*0.55f) : c; float o= pass==0? std::max(1.0f,size*0.05f):0;
+        while(i<s.size()){ int code=utf8Next(s,i); const FontGlyph*g=glyph(code,font); if(!g) continue;
+            if(code!=' ') quad(cx-2*k+o,y-2*k+o,CW*k,CH*k,(float)g->x/FONT_AW,(float)g->y/FONT_AH,(float)(g->x+CW)/FONT_AW,(float)(g->y+CH)/FONT_AH,cc,0);
+            cx+=g->adv*k; } }
     return w;
+}
+// ---- Formen
+void UI::tri(float ax,float ay,float bx,float by,float cx,float cy,const Col&c){
+    float u=(FONT_AW-4)/(float)FONT_AW, v=(FONT_AH-4)/(float)FONT_AH;
+    uint8_t r=(uint8_t)(clampf(c.r,0,1)*255),g=(uint8_t)(clampf(c.g,0,1)*255),b=(uint8_t)(clampf(c.b,0,1)*255),a=(uint8_t)(clampf(c.a,0,1)*255);
+    verts.push_back({ax,ay,u,v,r,g,b,a,0}); verts.push_back({bx,by,u,v,r,g,b,a,0}); verts.push_back({cx,cy,u,v,r,g,b,a,0});
+}
+void UI::line(float ax,float ay,float bx,float by,float t,const Col&c){
+    float dx=bx-ax, dy=by-ay, l=std::sqrt(dx*dx+dy*dy); if(l<1e-4f) return; float nx=-dy/l*t*0.5f, ny=dx/l*t*0.5f;
+    tri(ax+nx,ay+ny,bx+nx,by+ny,bx-nx,by-ny,c); tri(ax+nx,ay+ny,bx-nx,by-ny,ax-nx,ay-ny,c);
+}
+static void chamferPts(float x,float y,float w,float h,float k,float*px,float*py){
+    float X[8]={x+k,x+w-k,x+w,x+w,x+w-k,x+k,x,x}, Y[8]={y,y,y+k,y+h-k,y+h,y+h,y+h-k,y+k};
+    for(int i=0;i<8;i++){px[i]=X[i];py[i]=Y[i];}
+}
+void UI::chamfer(float x,float y,float w,float h,float k,const Col&c){ float px[8],py[8]; chamferPts(x,y,w,h,k,px,py); float cx=x+w*0.5f, cy=y+h*0.5f; for(int i=0;i<8;i++) tri(cx,cy,px[i],py[i],px[(i+1)%8],py[(i+1)%8],c); }
+void UI::chamferFrame(float x,float y,float w,float h,float k,float t,const Col&c){ float px[8],py[8]; chamferPts(x,y,w,h,k,px,py); for(int i=0;i<8;i++) line(px[i],py[i],px[(i+1)%8],py[(i+1)%8],t,c); }
+void UI::poly(float cx,float cy,float r,int n,float rot,const Col&c){ for(int i=0;i<n;i++){ float a0=rot+i*2*PI/n, a1=rot+(i+1)*2*PI/n; tri(cx,cy,cx+std::cos(a0)*r,cy+std::sin(a0)*r,cx+std::cos(a1)*r,cy+std::sin(a1)*r,c); } }
+void UI::polyFrame(float cx,float cy,float r,int n,float rot,float t,const Col&c){ for(int i=0;i<n;i++){ float a0=rot+i*2*PI/n, a1=rot+(i+1)*2*PI/n; line(cx+std::cos(a0)*r,cy+std::sin(a0)*r,cx+std::cos(a1)*r,cy+std::sin(a1)*r,t,c); } }
+void UI::brackets(float x,float y,float w,float h,float L,float t,const Col&c){
+    rect(x,y,L,t,c); rect(x,y,t,L,c); rect(x+w-L,y,L,t,c); rect(x+w-t,y,t,L,c);
+    rect(x,y+h-t,L,t,c); rect(x,y+h-L,t,L,c); rect(x+w-L,y+h-t,L,t,c); rect(x+w-t,y+h-L,t,L,c);
+}
+void UI::stripes(float x,float y,float w,float h,const Col&c){ // Warnstreifen
+    for(float o=0;o<w-h;o+=h*1.2f){ tri(x+o,y+h,x+o+h*0.6f,y+h,x+o+h*0.6f+h,y,c); tri(x+o,y+h,x+o+h*0.6f+h,y,x+o+h,y,c); }
 }
 void UI::textWrap(float x,float y,float w,float size,const std::string&s,const Col&c,float lh,float*outH){
     std::string line, word; float cy=y;
@@ -86,11 +132,16 @@ bool UI::held(float x,float y,float w,float h,int*id){
 }
 bool UI::button(float x,float y,float w,float h,const std::string&label,bool active,float fs,bool enabled){
     bool pressedNow=false; for(auto&t:touches) if(t.down&&t.owner==3&&hit(x,y,w,h,t)&&hit(x,y,w,h,Touch{t.id,t.sx,t.sy})) pressedNow=true;
-    Col bg = active? Col(0.55f,0.42f,0.2f,0.92f) : Col(0.17f,0.17f,0.15f,0.88f);
-    if(pressedNow) bg=Col(0.7f,0.55f,0.28f,0.95f);
-    if(!enabled) bg=Col(0.12f,0.12f,0.12f,0.7f);
-    rect(x,y,w,h,bg); frame(x,y,w,h,2,active?Col(0.95f,0.75f,0.35f,0.9f):Col(0.5f,0.46f,0.38f,0.7f));
-    text(x+w*0.5f,y+h*0.5f-fs*0.58f,fs,label,enabled?Col(0.95f,0.93f,0.88f):Col(0.5f,0.5f,0.5f),1);
+    float k=std::min(12.0f,h*0.28f);
+    Col bg = active? Col(0.62f,0.33f,0.11f,0.95f) : Col(0.11f,0.115f,0.105f,0.9f);
+    if(pressedNow) bg=Col(0.85f,0.5f,0.18f,0.97f);
+    if(!enabled) bg=Col(0.08f,0.08f,0.08f,0.75f);
+    chamfer(x,y,w,h,k,bg);
+    chamfer(x+2,y+2,w-4,h*0.45f,k*0.7f,Col(1,1,1,active?0.08f:0.04f));
+    chamferFrame(x,y,w,h,k,2,active?Col(1.0f,0.72f,0.35f,0.95f):Col(0.45f,0.41f,0.33f,0.8f));
+    rect(x+k*0.4f,y+h*0.22f,3,h*0.56f,active?Col(1,0.85f,0.55f,0.9f):Col(0.88f,0.52f,0.2f,enabled?0.9f:0.3f)); // Akzentstreifen links
+    float tfs=fs*1.12f;
+    title(x+w*0.5f,y+h*0.5f-tfs*0.5f,tfs,label,enabled?Col(0.95f,0.92f,0.84f):Col(0.45f,0.45f,0.43f),1);
     return enabled && tapped(x,y,w,h);
 }
 bool UI::slider(float x,float y,float w,const std::string&label,float&val,float mn,float mx,float step,const char*fmt){
@@ -98,9 +149,10 @@ bool UI::slider(float x,float y,float w,const std::string&label,float&val,float 
     float h=64, bx=x+w*0.42f, bw=w*0.46f, by=y+h*0.5f;
     text(x+8,y+h*0.5f-14,24,label,Col(0.9f,0.88f,0.82f));
     char buf[32]; snprintf(buf,32,fmt,val); text(x+w-6,y+h*0.5f-14,24,buf,Col(1,0.85f,0.5f),2);
-    rect(bx,by-4,bw,8,Col(0.25f,0.24f,0.22f,0.9f));
-    float t=(val-mn)/(mx-mn); rect(bx,by-4,bw*t,8,Col(0.85f,0.6f,0.25f,0.95f));
-    circle(bx+bw*t,by,16,Col(0.95f,0.9f,0.8f));
+    chamfer(bx,by-5,bw,10,3,Col(0.16f,0.16f,0.15f,0.95f));
+    float t=(val-mn)/(mx-mn); if(t>0.01f) chamfer(bx,by-5,bw*t,10,3,Col(0.88f,0.5f,0.18f,0.95f));
+    for(int k=1;k<10;k++) rect(bx+bw*k/10.0f,by-9,1,4,Col(0.6f,0.56f,0.48f,0.5f));
+    poly(bx+bw*t,by,17,6,PI/6,Col(0.93f,0.88f,0.78f)); polyFrame(bx+bw*t,by,17,6,PI/6,2,Col(0.88f,0.5f,0.18f));
     claim(bx-20,y,bw+40,h);
     bool changed=false;
     for(auto&tc:touches){

@@ -30,8 +30,19 @@ public:
     void panel(float x,float y,float w,float h,float alpha=0.82f);
     void circle(float cx,float cy,float r,const Col&c);
     void ring(float cx,float cy,float r,const Col&c);
-    float text(float x,float y,float size,const std::string&s,const Col&c,int align=0); // align 0 links 1 Mitte 2 rechts
-    float textWidth(const std::string&s,float size);
+    float text(float x,float y,float size,const std::string&s,const Col&c,int align=0,int font=0); // align 0 links 1 Mitte 2 rechts; font 1 = Titel
+    float textWidth(const std::string&s,float size,int font=0);
+    float title(float x,float y,float size,const std::string&s,const Col&c,int align=0){ return text(x,y,size,upper(s),c,align,1); }
+    static std::string upper(const std::string&s);
+    // Formen im Survival-Stil
+    void tri(float ax,float ay,float bx,float by,float cx,float cy,const Col&c);
+    void line(float ax,float ay,float bx,float by,float t,const Col&c);
+    void chamfer(float x,float y,float w,float h,float cut,const Col&c);
+    void chamferFrame(float x,float y,float w,float h,float cut,float t,const Col&c);
+    void poly(float cx,float cy,float r,int n,float rot,const Col&c);
+    void polyFrame(float cx,float cy,float r,int n,float rot,float t,const Col&c);
+    void brackets(float x,float y,float w,float h,float len,float t,const Col&c);
+    void stripes(float x,float y,float w,float h,const Col&c);
     void textWrap(float x,float y,float w,float size,const std::string&s,const Col&c,float lineH=1.25f,float*outH=nullptr);
     void icon(float x,float y,float s,int item,const Col&c=Col());
 
@@ -54,7 +65,7 @@ private:
     std::vector<UV> verts;
     GLuint vao=0, vbo=0; size_t cap=0;
     void quad(float x,float y,float w,float h,float u0,float v0,float u1,float v1,const Col&c,float kind);
-    const struct FontGlyph* glyph(int code)const;
+    const struct FontGlyph* glyph(int code,int font=0)const;
     int activeSlider=-1; int sliderCounter=0;
     friend class Game;
 };

@@ -98,6 +98,22 @@ static void setImmersive(android_app* app){
     app->activity->vm->DetachCurrentThread();
 }
 
+// WLAN-Multicast-Sperre: viele Geräte verwerfen sonst Broadcast-Pakete (Spielsuche)
+static void acquireMulticastLock(android_app* app){
+    JNIEnv* env; app->activity->vm->AttachCurrentThread(&env,nullptr);
+    jobject act=app->activity->clazz; jclass ac=env->GetObjectClass(act);
+    jmethodID getSys=env->GetMethodID(ac,"getSystemService","(Ljava/lang/String;)Ljava/lang/Object;");
+    jobject wifi= getSys? env->CallObjectMethod(act,getSys,env->NewStringUTF("wifi")) : nullptr;
+    if(env->ExceptionCheck()) env->ExceptionClear();
+    if(wifi){ jclass wc=env->GetObjectClass(wifi);
+        jmethodID cml=env->GetMethodID(wc,"createMulticastLock","(Ljava/lang/String;)Landroid/net/wifi/WifiManager$MulticastLock;");
+        jobject lock= cml? env->CallObjectMethod(wifi,cml,env->NewStringUTF("raidpines")) : nullptr;
+        if(env->ExceptionCheck()) env->ExceptionClear();
+        if(lock){ jclass lc=env->GetObjectClass(lock); jmethodID acq=env->GetMethodID(lc,"acquire","()V"); if(acq) env->CallVoidMethod(lock,acq); env->NewGlobalRef(lock); } }
+    if(env->ExceptionCheck()) env->ExceptionClear();
+    app->activity->vm->DetachCurrentThread();
+}
+
 // ------------------------------------------------------------------ EGL
 struct Egl { EGLDisplay d=EGL_NO_DISPLAY; EGLSurface s=EGL_NO_SURFACE; EGLContext c=EGL_NO_CONTEXT; EGLConfig cfg=nullptr; int w=0,h=0; } egl;
 static bool eglInitSurface(ANativeWindow* win){
@@ -162,7 +178,7 @@ void android_main(android_app* app){
     g_app=app;
     static Game game; g_game=&game;
     app->userData=&game; app->onAppCmd=onCmd; app->onInputEvent=onInput;
-    g_audio.init(); audioStart();
+    g_audio.init(); audioStart(); acquireMulticastLock(app);
     double last=nowSeconds();
     while(true){
         int events; android_poll_source* src;

@@ -89,6 +89,16 @@ std::vector<float> airboat(){ Gen g(2.0f); float ph=0;
         float blade=0.5f+0.5f*std::sin(t*2*PI*22); g.s[i]=saw*0.6f+g.noise()*0.5f*blade; }
     lowpass(g.s,1400); loopFade(g.s,0.3f); normalize(g.s,0.7f); return g.s; }
 std::vector<float> splash(){ Gen g(0.7f); for(int i=0;i<g.N();i++){ float t=(float)i/Audio::RATE; g.s[i]=g.noise()*env(t,0.01f,0.15f); } lowpass(g.s,3000); highpass(g.s,300); normalize(g.s,0.6f); return g.s; }
+std::vector<float> explosion(){ Gen g(2.6f); float ph=0;
+    for(int i=0;i<g.N();i++){ float t=(float)i/Audio::RATE; ph+=2*PI*(55*std::exp(-t*2.5f)+25)/Audio::RATE;
+        g.s[i]=g.noise()*env(t,0.002f,0.35f)*1.2f+std::sin(ph)*env(t,0.004f,0.5f)*1.4f+g.noise()*(g.rng.f()<0.004f?2.0f:0.0f)*env(t,0.05f,0.6f); }
+    lowpass(g.s,1600); normalize(g.s,0.98f); return g.s; }
+std::vector<float> bowTwang(){ // gezupfte Sehne + kurzes Zischen
+    Gen g(0.5f); float ph=0;
+    for(int i=0;i<g.N();i++){ float t=(float)i/Audio::RATE; ph+=2*PI*(120+60*std::exp(-t*30))/Audio::RATE;
+        g.s[i]=std::sin(ph)*env(t,0.001f,0.09f)*0.9f + std::sin(ph*3.01f)*env(t,0.001f,0.04f)*0.3f + g.noise()*env(t,0.002f,0.05f)*0.35f; }
+    lowpass(g.s,3500); normalize(g.s,0.8f); return g.s;
+}
 std::vector<float> treeFall(){ Gen g(1.6f); for(int i=0;i<g.N();i++){ float t=(float)i/Audio::RATE; float crack=(t<0.5f)? g.noise()*(g.rng.f()<0.02f?1.5f:0.15f):0; float boom=(t>0.9f)? g.noise()*env(t-0.9f,0.005f,0.18f):0; g.s[i]=crack+boom*1.4f; } lowpass(g.s,1800); normalize(g.s,0.8f); return g.s; }
 }
 
@@ -103,8 +113,8 @@ void Audio::init(){
     put(S_BANDAGE,loopNoise(0.6f,4000,800,0.8f,6),CAT_SFX);
     put(S_WOLF,howl(),CAT_ANIMALS); put(S_BEAR,growl(70,1.0f,0.7f,700),CAT_ANIMALS); put(S_BOAR,growl(120,0.5f,0.9f,1100),CAT_ANIMALS); put(S_CHICKEN,cluck(),CAT_ANIMALS);
     put(S_TREE_FALL,treeFall(),CAT_SFX); put(S_ROCK_BREAK,hit(400,0.15f,1.0f,3000),CAT_SFX); put(S_SPLASH,splash(),CAT_SFX);
-    put(S_DEATH,growl(110,0.8f,0.5f,900),CAT_SFX); put(S_DOOR,hit(220,0.12f,0.3f,1500),CAT_SFX);
-    put(S_WIND,loopNoise(5,500,60,0.6f,0.15f),CAT_AMBIENT); put(S_BIRDS,birds(),CAT_AMBIENT); put(S_CRICKETS,crickets(),CAT_AMBIENT);
+    put(S_DEATH,growl(110,0.8f,0.5f,900),CAT_SFX); put(S_DOOR,hit(220,0.12f,0.3f,1500),CAT_SFX); put(S_EXPLOSION,explosion(),CAT_WEAPONS); put(S_BOW,bowTwang(),CAT_WEAPONS); put(S_ARROW_HIT,hit(320,0.04f,0.7f,3500),CAT_WEAPONS);
+    put(S_WIND,loopNoise(6,280,40,0.7f,0.12f),CAT_AMBIENT); put(S_BIRDS,birds(),CAT_AMBIENT); put(S_CRICKETS,crickets(),CAT_AMBIENT);
     put(S_WATER,loopNoise(3,1800,250,0.4f,1.3f),CAT_AMBIENT); put(S_FIRE,fire(),CAT_AMBIENT); put(S_AIRBOAT,airboat(),CAT_VEHICLES);
     ready=true;
 }
