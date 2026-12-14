@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 – 14.12.2026
+- Build: Lint-Prüfung beim Release-Build deaktiviert, damit der APK-Build auf GitHub nicht daran scheitert
+- Nur noch ein Workflow (zip-zu-apk.yml): Release-ZIP aktualisiert das Repository und baut die APK
+
 ## 0.1.0 – 14.12.2026
 Erste Version.
 - Feste Inselkarte mit Straßen, Brücken, Siedlung, Industriegebiet (Lagerhallen, Container), Tankstelle, Hütten

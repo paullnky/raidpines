@@ -3,17 +3,19 @@
 Open-World-Survival-Spiel für Android, komplett in C++ (OpenGL ES 3.0, NativeActivity, OpenSL ES).
 Feste Inselkarte (1 × 1 km) mit Straßen, Siedlung, Industriegebiet, Tankstelle, Hütten, Gebirge, Flüssen, Seen und Wäldern.
 
-**Version:** 0.1.0
+**Version:** 0.1.1
 
 ## APK bauen (vom Handy aus über GitHub)
-1. Neues GitHub-Repository anlegen und den Inhalt dieser ZIP hochladen (Ordnerstruktur beibehalten, auch `.github/`).
-2. Unter **Actions** startet „Raidpines APK bauen“ automatisch (oder per **Run workflow**).
-3. Nach ca. 5–8 Minuten unter dem Lauf das Artefakt **Raidpines-v0.1.0** herunterladen; darin liegt die APK.
-4. Für ein Release mit APK-Anhang: einen Tag `v0.1.0` erstellen – der Workflow hängt die APK automatisch an.
+Einmalig einrichten:
+1. Klassischen Zugangsschlüssel (Personal access token, classic) mit den Rechten `repo` und `workflow` erstellen.
+2. Im Repository unter *Settings → Secrets and variables → Actions* als Secret `REPO_TOKEN` speichern.
+3. Die Datei `.github/workflows/zip-zu-apk.yml` einmal von Hand im Repository anlegen.
+
+Für jede Version:
+1. Neues Release erstellen (Tag z. B. `v0.1.1`) und die Projekt-ZIP anhängen, dann veröffentlichen.
+2. Der Workflow „ZIP zu APK“ aktualisiert das Repository mit dem ZIP-Inhalt, baut die APK und hängt sie an das Release an.
 
 Die APK ist mit dem Debug-Schlüssel signiert und kann direkt installiert werden („Unbekannte Apps installieren“ erlauben).
-
-Alternativ: Projekt in Android Studio öffnen und *Build → Build APK(s)* wählen.
 
 ## Projektaufbau
 - `app/src/main/cpp/` – gesamter Spielcode
